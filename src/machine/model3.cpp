@@ -152,6 +152,11 @@ void Jtag::configure(int stepping)
 		{ false, -1, 0 }, { true, 3, 0x116c6057 }, { true, -1, 0x116c6057 }, { false, -1, 0 }, { false, -1, 0 },
 		{ false, -1, 0 },
 	};
+	const Device_spec step15[10] = {
+		{ true, 4, 0x316c7057 }, { true, 0, 0x316c3057 }, { true, 1, 0x216c4057 }, { true, 2, 0x316c5057 },
+		{ false, -1, 0 }, { true, 3, 0x216c6057 }, { true, -1, 0x216c6057 }, { false, -1, 0 }, { false, -1, 0 },
+		{ false, -1, 0 },
+	};
 	const Device_spec step2[17] = {
 		// as Step 1.x to the fourth 3D-RAM, then the second Earth, a 3D-RAM, two more Mars and three 3D-RAMs
 		{ true, 4, 0x416c7057 }, { true, 0, 0x416c3057 }, { true, 1, 0x316c4057 }, { true, 2, 0x416c5057 },
@@ -159,10 +164,14 @@ void Jtag::configure(int stepping)
 		{ false, -1, 0 }, { true, -1, 0x416c5057 }, { false, -1, 0 }, { true, -1, 0x316c6057 },
 		{ true, -1, 0x316c6057 }, { false, -1, 0 }, { false, -1, 0 }, { false, -1, 0 },
 	};
-		// PARCHE ERROR 19: Permitimos que el stepping 0x15 (Step 1.5) también use la cadena JTAG step2 moderna
-	const bool usar_step2 = (stepping >= 0x20 || stepping == 0x15);
-	const Device_spec *chain = usar_step2 ? step2 : step1;
-	n_dev = usar_step2 ? 17 : 10;
+	const Device_spec *chain = step1;
+	n_dev = 10;
+	if (stepping >= 0x20) {
+		chain = step2;
+		n_dev = 17;
+	} else if (stepping == 0x15) {
+		chain = step15;
+	}
 	for (int i = 0; i < n_dev; i++) {
 		dev[i].asic = chain[i].asic;
 		dev[i].kind = chain[i].kind;
@@ -412,8 +421,7 @@ bool Model3::load(const std::string &zip, std::string &error)
 	title = r.title;
 	stepping = r.stepping;
 	crypto_key = r.crypto_key;
-	// PARCHE PCI MODEL: Permitimos que Step 1.5 use el puente moderno 0x106
-	pci_model = (step2() || stepping == 0x15) ? 0x106 : 0x105;
+	pci_model = step2() ? 0x106 : 0x105;
 	jtag.configure(stepping);
 	// the security chip, on a board that has one: what it decrypts is that board's own RAM
 	if (crypto_key)
@@ -431,11 +439,11 @@ bool Model3::load(const std::string &zip, std::string &error)
 	tex_ram.assign(2048 * 2048, 0);
 	setup_pages();
 	cpu.attach(this, ram.data(), crom.data());
-	// The CPU, as the reference build configures it for each stepping. Both are a 603R (the same PVR); what
-	// differs is the bus multiplier, and from it the core's clock and the PLL configuration HID1 reports:
+	// The CPU and PLL configuration for each stepping, as in the reference build:
 	//  - Step 1.0: multiplier 1.0 on a 66 MHz bus, so a 66 MHz core. The 603R's PLL table (MPC603E7TEC page 23,
 	//    as the reference reads it) has no entry for 1.0 at 66 MHz, and the reference puts -1 in HID1's top
 	//    nibble for that: 0xF0000000.
+	//  - Step 1.5: 603e, multiplier 1.5, 99 MHz core and 100 MHz frame timing.
 	//  - Step 2.0: multiplier 2.5 on the same bus, so a 165 MHz core, with PLL configuration 0x6 for 2.5:1 at
 	//    66 MHz: 0x60000000. The frame is paced at 166 MHz (ppc_hz) as the reference paces it, which is where
 	//    the decrementer's ratio of 10 rather than 10.06 comes from.
@@ -443,6 +451,9 @@ bool Model3::load(const std::string &zip, std::string &error)
 	if (step2()) {
 		cpu.configure(0x00071202, 5, 165000000, 0x60000000);
 		ppc_hz = 166000000;
+	} else if (stepping == 0x15) {
+		cpu.configure(0x00060103, 3, 99000000, 0xC0000000);
+		ppc_hz = 100000000;
 	} else {
 		cpu.configure(0x00071202, 2, 66000000, 0xF0000000);
 		ppc_hz = 66000000;
@@ -509,6 +520,8 @@ void Model3::power_on()
 	eeprom = Eeprom();
 	memcpy(eeprom.regs, words, sizeof words);
 	jtag = Jtag();
+	if (stepping == 0x15)
+		jtag.configure(stepping);
 	scsi = Scsi{};
 	scsi.board = this;
 	std::fill(security.begin(), security.end(), 0);
@@ -568,8 +581,7 @@ void Model3::run_frame_start()
 		if (after_slice) after_slice();
 	};
 	const unsigned cycles = unsigned(ppc_hz);
-	// FORZAR MODIFICACIÓN: Ajustamos los ciclos totales por cuadro para Virtua Striker 2
-	float target_hz = (set == "vstriker2" || set == "vs215") ? 115.048320f : 57.524160f;
+	const float target_hz = set == "vstriker2" ? 115.048320f : 57.524160f;
 	const unsigned frame_cycles = unsigned(float(cycles) / target_hz);
 	const unsigned line_cycles = frame_cycles / 424;
 	unsigned vblank_cycles = line_cycles * 40;
@@ -865,8 +877,7 @@ uint32_t Model3::pci_config_read(unsigned bits, unsigned offset)
 	// The Real3D: Mercury's ID on Step 1.x, the DMA device's on Step 2.x. (The DMA port itself answers with
 	// Mercury's on every stepping, which is what r3d_dma_write32 sends; the reference notes that games ask it
 	// there and expect the Step 1.x value even on a Step 2.x board.)
-	// PARCHE REAL3D ID: Entregamos la ID moderna si es Step 2.0 o Step 1.5
-	case 13: id = (step2() || stepping == 0x15) ? PCI_ID_REAL3D_STEP2 : PCI_ID_REAL3D; break;
+	case 13: id = step2() ? PCI_ID_REAL3D_STEP2 : PCI_ID_REAL3D; break;
 	case 14: id = PCI_ID_53C810; break;
 	case 16: return bits == 32 && reg == 0 ? 0x182711DB : 0;
 	default: return 0;

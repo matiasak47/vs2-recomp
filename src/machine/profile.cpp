@@ -479,21 +479,21 @@ const Profile VSTRIKER2 = {
 	0,
 };
 
-// VIRTUA STRIKER 2 (Export, Step 1.5). The same board as the Step 2.0 set but its own program ROMs; nothing of
-// its addresses has been measured yet, so the advanced fields are 0 (the game runs on the interpreter first).
+// VIRTUA STRIKER 2 (Export, Step 1.5). Boot copies code from guest 0xFFF0C000 to RAM 0, then enters at 0x100.
+// The fixed CROM backs the first 0xF4000 bytes of that copy.
 const Profile VS215 = {
 	"vs215", "Virtua Striker 2 (Step 1.5)", "Virtua Striker 2", nullptr, false, VS215_ROMS, sizeof VS215_ROMS / sizeof VS215_ROMS[0],
 	{ 0x15, 0, false, { 0x200000, 0x4000000, 0x2000000, 0x80000, 0x800000 } },
-	0, 0,
+	0x70C000, 0xF4000,
 	{ 0, 0, 0, 0, 0, 0, 0 },
 	{ 0, 0, 0 },
 	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
-	0, 0,
+	525, 0,
 	0, 0, 0, 0, 0, 0, 0,
 	{ 0, 0, 0, 0 },
- nullptr, 0,
+	ppcrec::vs215_map, ppcrec::vs215_map_count,
 	"",
- nullptr,
+	nullptr,
 	0,
 };
 

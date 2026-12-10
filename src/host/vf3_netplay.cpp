@@ -131,8 +131,10 @@ bool Adapter::begin(const std::vector<uint8_t> &blob)
 	if (board.profile->free_play_text.free_play && board.hide_free_play_text() != 2) return false;
 	if (program_changed) program_changed();
 	board.rtc_time = 0;
+	// Keep the legacy Step 2.0 chain for existing netplay profiles.
+	const int jtag_stepping = board.stepping == 0x15 ? 0x15 : 0x20;
 	board.power_on();
-		board.jtag.configure(0x15);
+	board.jtag.configure(jtag_stepping);
 	for (int i = 0; i < 300 && board.coin_setting() < 0; i++) {
 		board.run_frame();
 		if (booting && i % 60 == 59) booting();
@@ -142,7 +144,7 @@ bool Adapter::begin(const std::vector<uint8_t> &blob)
 	// the host's random place in the stages' list, as an arcade on all day would be
 	if (board.profile->settings.stage_select) board.backup[stage_select(board)] = 1;   // (0: not known for this program)
 	board.power_on();
-		board.jtag.configure(0x15);
+	board.jtag.configure(jtag_stepping);
 	for (int i = 0; i < board.profile->boot_frames; i++) {
 		board.run_frame();
 		if (booting && i % 60 == 59) booting();

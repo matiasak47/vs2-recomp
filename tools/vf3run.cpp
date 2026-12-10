@@ -1618,6 +1618,7 @@ int main(int argc, char **argv)
 			       (unsigned long long)board.security_reads, (unsigned long long)board.security_writes);
 	}
 	if (rec && !quiet) {
+		printf("native code entries: %llu\n", (unsigned long long)recompiler.entries);
 		printf("interpreter instead: %llu before the boot copy, %llu outside the program, %llu without code",
 		       (unsigned long long)recompiler.interp_disabled, (unsigned long long)recompiler.interp_outside,
 		       (unsigned long long)recompiler.interp_unmapped);

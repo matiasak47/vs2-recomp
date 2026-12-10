@@ -112,6 +112,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "vf3lock: %s\n", error.c_str());
 		return 1;
 	}
+	A.rtc_time = B.rtc_time = 0;  // Both boards read the same clock even across a host second boundary.
 	InputScript sa, sb;
 	if (!script_path.empty() && (!sa.load(script_path, error) || !sb.load(script_path, error))) {
 		fprintf(stderr, "vf3lock: %s\n", error.c_str());
@@ -145,6 +146,7 @@ int main(int argc, char **argv)
 		m3::Model3 &a2 = *ja, &b2 = *jb;
 		a2.load(rom, error);
 		b2.load(rom, error);
+		a2.rtc_time = b2.rtc_time = A.rtc_time;
 		ppcrec::Rec rec2;
 		rec2.build(b2.cpu, b2.program_image(), b2.profile->map, b2.profile->map_count);
 		b2.cpu.rec = &rec2;
@@ -190,6 +192,7 @@ int main(int argc, char **argv)
 	}
 	double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 	if (!quiet)
-		printf("%llu frames identical (interpreter and recompiled), %.1f s\n", (unsigned long long)A.frame, secs);
+		printf("%llu frames identical (interpreter and recompiled), %llu native code entries, %.1f s\n",
+		       (unsigned long long)A.frame, (unsigned long long)rec.entries, secs);
 	return 0;
 }
